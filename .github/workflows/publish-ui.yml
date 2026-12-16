@@ -1,0 +1,47 @@
+name: publish-ui
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install UI dependencies
+        run: pnpm --filter @metacubexd/ui... install --frozen-lockfile
+
+      - name: Build and verify the Mihomo UI
+        run: |
+          NUXT_APP_BASE_URL='./' pnpm --filter @metacubexd/ui generate
+          grep -Fq 'src="./_nuxt/' packages/ui/.output/public/index.html
+
+      - name: Publish gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: ./packages/ui/.output/public
+          force_orphan: true
