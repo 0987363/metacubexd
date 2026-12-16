@@ -1,6 +1,31 @@
 import type { VNode } from 'vue'
 import { describe, expect, it } from 'vitest'
-import { renderTwoLineCell } from '../connectionCells'
+import { renderTwoLineCell, sumConnectionTraffic } from '../connectionCells'
+
+describe('sumConnectionTraffic', () => {
+  it('sums raw speeds and bytes only for the current members', () => {
+    const a = Object.freeze({
+      downloadSpeed: 750,
+      uploadSpeed: 0,
+      download: 2500,
+      upload: 300,
+    })
+    const b = Object.freeze({
+      downloadSpeed: 530,
+      uploadSpeed: 42,
+      download: 1200,
+      upload: 400,
+    })
+
+    expect(sumConnectionTraffic([a, b])).toEqual({
+      downloadSpeed: 1280,
+      uploadSpeed: 42,
+      download: 3700,
+      upload: 700,
+    })
+    expect(sumConnectionTraffic([b])).toEqual(b)
+  })
+})
 
 function findChildByClass(vnode: VNode, cls: string): VNode | null {
   if (

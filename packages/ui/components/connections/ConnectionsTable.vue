@@ -2,6 +2,7 @@
 import type { VNode } from 'vue'
 import type { CONNECTIONS_TABLE_ACCESSOR_KEY } from '~/constants'
 import type { Connection } from '~/types'
+import type { ConnectionTraffic } from '~/utils/connectionCells'
 import {
   IconCheck,
   IconCopy,
@@ -21,6 +22,7 @@ export interface ConnectionColumn {
   sortable: boolean
   sortId?: string
   render: (conn: Connection) => VNode | string
+  renderGroup?: (traffic: ConnectionTraffic) => VNode | string
   /**
    * Returns a plain-text representation of the column value for the
    * card mode aux line (single-line ` · `-separated string).
@@ -39,6 +41,7 @@ export interface GroupRow {
   key: string
   depth: number
   subRows: Connection[]
+  traffic?: ConnectionTraffic
 }
 
 export interface DataRow {
@@ -83,6 +86,44 @@ const displayMode = computed(() => configStore.connectionsDisplayMode)
 
 const isCardMode = computed(() => displayMode.value === 'card')
 const isForceTable = computed(() => displayMode.value === 'table')
+const isNarrow = useMediaQuery('(max-width: 767px)')
+
+interface GroupCell {
+  colspan: number
+  width: number
+  label?: boolean
+  renderGroup?: ConnectionColumn['renderGroup']
+}
+
+const fullWidthGroup = computed<GroupCell[]>(() => [
+  { colspan: props.columns.length, width: 0, label: true },
+])
+
+const groupCells = computed(() => {
+  if (isNarrow.value && !isForceTable.value) return fullWidthGroup.value
+
+  // 组名使用最宽的一段非流量列，避免调整列顺序后挤进关闭按钮列。
+  const cells: GroupCell[] = []
+  let label: GroupCell | undefined
+  for (const col of props.columns) {
+    if (col.renderGroup) {
+      cells.push({ colspan: 1, width: 0, renderGroup: col.renderGroup })
+      continue
+    }
+    let cell = cells.at(-1)
+    if (!cell || cell.renderGroup) {
+      cell = { colspan: 0, width: 0 }
+      cells.push(cell)
+    }
+    cell.colspan++
+    cell.width += columnWidth(col)
+    if (!label || cell.width > label.width) label = cell
+  }
+  if (!label || label.width <= COLUMN_WIDTHS.close! || cells.length === 1)
+    return fullWidthGroup.value
+  label.label = true
+  return cells
+})
 
 // Size columns independently of live cell content. Automatic table layout
 // redistributes every column when a speed gains a digit or changes units.
@@ -420,10 +461,16 @@ onUnmounted(() => {
             class="conn-group-row cursor-pointer transition-colors duration-200"
             @click="emit('toggleGroupExpanded', row.key)"
           >
-            <td :colspan="columns.length" class="conn-group-cell px-3.5 py-2.5">
-              <div class="flex items-center gap-2">
+            <td
+              v-for="(cell, index) in row.traffic ? groupCells : fullWidthGroup"
+              :key="index"
+              :colspan="cell.colspan"
+              class="conn-group-cell"
+              :class="cell.label ? 'px-3.5 py-2.5' : 'px-2.5 py-2 tabular-nums'"
+            >
+              <div v-if="cell.label" class="flex items-center gap-2">
                 <div
-                  class="conn-group-icon flex h-6 w-6 items-center justify-center rounded-md"
+                  class="conn-group-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
                 >
                   <IconZoomOutFilled
                     v-if="expandedGroups[row.key]"
@@ -431,11 +478,27 @@ onUnmounted(() => {
                   />
                   <IconZoomInFilled v-else :size="16" />
                 </div>
-                <span class="font-semibold text-primary">{{ row.key }}</span>
-                <span class="conn-group-count text-xs"
-                  >({{ row.subRows.length }})</span
+                <div
+                  class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
                 >
+                  <span class="flex min-w-0 items-center gap-2">
+                    <span class="font-semibold wrap-anywhere text-primary">{{
+                      row.key
+                    }}</span>
+                    <span class="conn-group-count shrink-0 text-xs"
+                      >({{ row.subRows.length }})</span
+                    >
+                  </span>
+                  <ConnectionGroupTraffic
+                    v-if="row.traffic && groupCells.length === 1"
+                    :totals="row.traffic"
+                  />
+                </div>
               </div>
+              <CellRenderer
+                v-else-if="cell.renderGroup && row.traffic"
+                :render="() => cell.renderGroup!(row.traffic!)"
+              />
             </td>
           </tr>
           <!-- Data row - card style on mobile, table row on desktop -->
@@ -505,8 +568,19 @@ onUnmounted(() => {
             <IconZoomOutFilled v-if="expandedGroups[row.key]" :size="14" />
             <IconZoomInFilled v-else :size="14" />
           </div>
-          <span class="conn-card-group-title">{{ row.key }}</span>
-          <span class="conn-card-group-count">({{ row.subRows.length }})</span>
+          <div
+            class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
+          >
+            <span class="flex min-w-0 items-center gap-2">
+              <span class="conn-card-group-title wrap-anywhere">{{
+                row.key
+              }}</span>
+              <span class="conn-card-group-count shrink-0"
+                >({{ row.subRows.length }})</span
+              >
+            </span>
+            <ConnectionGroupTraffic v-if="row.traffic" :totals="row.traffic" />
+          </div>
         </div>
         <!-- Connection card -->
         <div v-else class="conn-card" @click="emit('rowClick', row.original)">

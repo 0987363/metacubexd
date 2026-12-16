@@ -2,13 +2,13 @@
 import type { VNode } from 'vue'
 import type { ConnectionColumn, TableRow } from '~/components/connections'
 import type { Connection } from '~/types'
+import type { ConnectionTraffic } from '~/utils/connectionCells'
 import {
   IconChevronRight,
   IconFileTypeCsv,
   IconJson,
   IconX,
 } from '@tabler/icons-vue'
-import byteSize from 'byte-size'
 import {
   connectionsToCSV,
   connectionsToJSON,
@@ -25,12 +25,16 @@ import {
 } from '~/composables/useApi'
 import { CONNECTIONS_TABLE_ACCESSOR_KEY } from '~/constants'
 import {
+  formatBytes,
   formatHostPort,
   formatIPv6,
   formatTimeFromNow,
   gapLeadingFlag,
 } from '~/utils'
-import { renderTwoLineCell } from '~/utils/connectionCells'
+import {
+  renderTwoLineCell,
+  sumConnectionTraffic,
+} from '~/utils/connectionCells'
 import { downloadBlob } from '~/utils/download'
 
 const { t, locale } = useI18n()
@@ -71,8 +75,9 @@ const pageSize = useLocalStorage('connectionsTablePageSize', 50)
 // Close connections
 const isClosingConnections = ref(false)
 
-// Helpers
-const formatBytes = (bytes: number) => byteSize(bytes).toString()
+function trafficCell(render: (traffic: ConnectionTraffic) => VNode | string) {
+  return { render, renderGroup: render }
+}
 
 // Cell value helpers
 function getProcess(conn: Connection) {
@@ -264,7 +269,7 @@ const allColumns: ConnectionColumn[] = [
     groupable: false,
     sortable: true,
     sortId: 'DlSpeed',
-    render: (conn: Connection) => `${formatBytes(conn.downloadSpeed)}/s`,
+    ...trafficCell((conn) => `${formatBytes(conn.downloadSpeed)}/s`),
   },
   {
     id: CONNECTIONS_TABLE_ACCESSOR_KEY.UlSpeed,
@@ -272,7 +277,7 @@ const allColumns: ConnectionColumn[] = [
     groupable: false,
     sortable: true,
     sortId: 'UlSpeed',
-    render: (conn: Connection) => `${formatBytes(conn.uploadSpeed)}/s`,
+    ...trafficCell((conn) => `${formatBytes(conn.uploadSpeed)}/s`),
   },
   {
     id: CONNECTIONS_TABLE_ACCESSOR_KEY.Download,
@@ -280,7 +285,7 @@ const allColumns: ConnectionColumn[] = [
     groupable: false,
     sortable: true,
     sortId: 'Download',
-    render: (conn: Connection) => formatBytes(conn.download),
+    ...trafficCell((conn) => formatBytes(conn.download)),
   },
   {
     id: CONNECTIONS_TABLE_ACCESSOR_KEY.Upload,
@@ -288,7 +293,7 @@ const allColumns: ConnectionColumn[] = [
     groupable: false,
     sortable: true,
     sortId: 'Upload',
-    render: (conn: Connection) => formatBytes(conn.upload),
+    ...trafficCell((conn) => formatBytes(conn.upload)),
   },
   {
     id: CONNECTIONS_TABLE_ACCESSOR_KEY.SourceIP,
@@ -380,11 +385,11 @@ const allColumns: ConnectionColumn[] = [
     groupable: false,
     sortable: true,
     sortId: 'DlSpeed',
-    render: (conn: Connection) => {
+    ...trafficCell((conn) => {
       const primary = `↓ ${formatBytes(conn.downloadSpeed)}/s · ↑ ${formatBytes(conn.uploadSpeed)}/s`
       const aux = `∑ ↓${formatBytes(conn.download)} · ↑${formatBytes(conn.upload)}`
       return renderTwoLineCell(primary, aux)
-    },
+    }),
     renderText: (conn: Connection) =>
       `↓${formatBytes(conn.downloadSpeed)}/s · ↑${formatBytes(conn.uploadSpeed)}/s · ∑↓${formatBytes(conn.download)} ↑${formatBytes(conn.upload)}`,
   },
@@ -614,7 +619,16 @@ const rowModel = computed<TableRow[]>(() => {
   const rows: TableRow[] = []
   for (const [key, subRows] of groups) {
     // Group header row
-    rows.push({ type: 'group', key, depth: 0, subRows })
+    rows.push({
+      type: 'group',
+      key,
+      depth: 0,
+      subRows,
+      traffic:
+        activeTab.value === 'active'
+          ? sumConnectionTraffic(subRows)
+          : undefined,
+    })
 
     // Data rows (only if expanded)
     if (expandedGroups.value[key]) {
